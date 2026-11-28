@@ -167,7 +167,7 @@ app.get('/', (req, res) => {
     ok: true,
     service: 'bdbs-discord-bot',
     bot_ready: client.isReady(),
-    endpoints: ['/lookup-member', '/assign-role', '/announce', '/dm-user'],
+    endpoints: ['/lookup-member', '/oauth-join', '/assign-role', '/announce', '/dm-user'],
   });
 });
 
@@ -205,6 +205,49 @@ app.post('/lookup-member', async (req, res) => {
     res.json(profile);
   } catch (err) {
     console.error('lookup-member error:', err);
+    res.status(500).json({ error: err.message, found: false });
+  }
+});
+
+// OAuth2 দিয়ে user-কে Discord server-এ auto-join করানো + profile রিটার্ন
+app.post('/oauth-join', async (req, res) => {
+  if (!checkSecret(req, res)) return;
+
+  const { discord_id, access_token } = req.body || {};
+  if (!discord_id) {
+    return res.status(400).json({ error: 'discord_id required', found: false });
+  }
+
+  try {
+    if (!client.isReady()) {
+      return res.status(503).json({ error: 'Bot not ready yet', found: false });
+    }
+
+    const guild = await client.guilds.fetch(process.env.GUILD_ID);
+    let member = await guild.members.fetch(String(discord_id)).catch(() => null);
+
+    if (!member && access_token) {
+      try {
+        member = await guild.members.add(String(discord_id), {
+          accessToken: String(access_token),
+        });
+        console.log('Auto-joined user to guild via OAuth:', discord_id);
+      } catch (joinErr) {
+        console.log('guild.members.add failed:', joinErr.message);
+      }
+    }
+
+    if (!member) {
+      return res.status(404).json({
+        error: 'Member not found and could not auto-join.',
+        found: false,
+      });
+    }
+
+    const profile = memberToProfile(member);
+    res.json(profile);
+  } catch (err) {
+    console.error('oauth-join error:', err);
     res.status(500).json({ error: err.message, found: false });
   }
 });
